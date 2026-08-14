@@ -1,0 +1,44 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/bevy-studio-core",
+    "crates/bevy-studio-panels",
+    "crates/bevy-studio-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["salom600"]
+repository = "https://github.com/salom600/BevyStudio"
+description = "A Unity/Godot-style editor for the Bevy engine"
+keywords = ["bevy", "editor", "gamedev", "egui"]
+categories = ["game-engines", "development-tools"]
+
+[workspace.dependencies]
+bevy = "0.19"
+# Pin bevy_egui to 0.40 so its egui version (0.34) matches bevy-inspector-egui 0.37.
+# bevy_egui 0.41 pulls in egui 0.35 which is incompatible with bevy-inspector-egui 0.37.
+bevy_egui = "=0.40"
+bevy-inspector-egui = "0.37"
+egui = "0.34"
+ron = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+log = "0.4"
+env_logger = "0.11"
+
+# Internal crates
+bevy-studio-core = { path = "crates/bevy-studio-core" }
+bevy-studio-panels = { path = "crates/bevy-studio-panels" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev]
+opt-level = 1

@@ -1,0 +1,118 @@
+# Build BevyStudio on every push and PR, produce Windows + Linux binaries,
+# and upload them as workflow artifacts. Tag pushes also create a GitHub Release.
+
+name: Build BevyStudio
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  RUST_TOOLCHAIN: 'stable'
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }} / ${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            artifact_name: bevystudio-linux-x86_64
+            binary_name: bevystudio
+            asset_suffix: linux-x86_64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact_name: bevystudio-windows-x86_64
+            binary_name: bevystudio.exe
+            asset_suffix: windows-x86_64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Don't clone the vendored Bevy source (it's in .gitignore anyway).
+          # We only need the editor workspace.
+          submodules: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo registry + build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+          workspaces: '.'
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libx11-dev libxkbcommon-dev libwayland-dev \
+            libasound2-dev libudev-dev \
+            libxcb1-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl-dev \
+            libxcb-randr0-dev libxcb-xinput-dev libxcb-xkb-dev \
+            libxcb-shape0-dev libxcb-icccm4-dev libxcb-keysyms1-dev \
+            libx11-xcb-dev libxcursor-dev libxinerama-dev
+
+      - name: Build (release)
+        run: cargo build --release --target ${{ matrix.target }} -p bevy-studio-app
+
+      - name: Strip binary (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          strip target/${{ matrix.target }}/release/${{ matrix.binary_name }}
+
+      - name: Rename binary
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          cp target/${{ matrix.target }}/release/${{ matrix.binary_name }} \
+             artifacts/bevystudio-${{ matrix.asset_suffix }}${{ runner.os == 'Windows' && '.exe' || '' }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: artifacts/*
+          retention-days: 90
+          if-no-files-found: error
+
+  release:
+    name: Publish Release (on tag)
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List downloaded artifacts
+        run: ls -la artifacts/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
